@@ -50,9 +50,9 @@
 
 **Core Concept:** TTL Expiry (Lazy + Active Reclamation)
 
-- [ ] **Lazy expiration:** Update hold and read queries so any seat with `status = 'HELD' AND held_until < NOW()` is immediately treated as `AVAILABLE` (even before the background worker runs).
-- [ ] **Active cleanup worker:** Build an async background loop (or standalone worker process) that runs every 10–15 seconds to reset expired `HELD` seats back to `AVAILABLE` in batches and logs/counts expired holds.
-- [ ] Add graceful shutdown handling so the worker finishes its current batch on `SIGTERM`.
+- [x] **Lazy expiration:** Update hold and read queries so any seat with `status = 'HELD' AND held_until < NOW()` is immediately treated as `AVAILABLE` (even before the background worker runs).
+- [x] **Active cleanup worker:** Build an async background loop (or standalone worker process) that runs every 10–15 seconds to reset expired `HELD` seats back to `AVAILABLE` in batches and logs/counts expired holds.
+- [x] Add graceful shutdown handling so the worker finishes its current batch on `SIGTERM`.
 
 **Done when:** A test holds a seat with a 2-second TTL, waits 3 seconds, and proves a second user can successfully hold and book that same seat.
 
@@ -62,9 +62,9 @@
 
 **Core Concept:** Idempotent API Design
 
-- [ ] Create an `idempotency_keys` table (`key`, `user_id`, `request_hash`, `status_code`, `response_body`, `created_at`).
-- [ ] Require an `Idempotency-Key` header on `POST /events/{id}/holds` and `POST /holds/{id}/confirm`.
-- [ ] Inside the transaction:
+- [x] Create an `idempotency_keys` table (`key`, `user_id`, `request_hash`, `status_code`, `response_body`, `created_at`).
+- [x] Require an `Idempotency-Key` header on `POST /events/{id}/holds` and `POST /holds/{id}/confirm`.
+- [x] Inside the transaction:
   - If the key doesn't exist → execute the operation and save the response.
   - If the key exists with the same payload hash → return the stored response immediately without re-executing.
   - If the key exists with a different payload hash → return `422 Unprocessable Entity`.
@@ -77,9 +77,9 @@
 
 **Core Concept:** Cache-Aside, Invalidation & Request Coalescing (`singleflight`)
 
-- [ ] Cache `GET /events/{event_id}/seats` in Redis with a short TTL (e.g., 30s).
-- [ ] Invalidate (or update) the event's cache key whenever a hold, confirm, release, or expiry sweep modifies seats.
-- [ ] Implement in-process request coalescing (`singleflight`) using an `asyncio.Lock` or `asyncio.Future` map keyed by `event_id`:
+- [x] Cache `GET /events/{event_id}/seats` in Redis with a short TTL (e.g., 30s).
+- [x] Invalidate (or update) the event's cache key whenever a hold, confirm, release, or expiry sweep modifies seats.
+- [x] Implement in-process request coalescing (`singleflight`) using an `asyncio.Lock` or `asyncio.Future` map keyed by `event_id`:
   - When a cache miss occurs under heavy load, only 1 coroutine queries PostgreSQL; all other concurrent requests await that same result.
 
 **Done when:** You flush Redis, fire 200 concurrent `GET /seats` requests, and verify via logs/counters that PostgreSQL was queried only once.

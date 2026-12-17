@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class HoldCreate(BaseModel):
     user_id: str = Field(..., min_length=1, max_length=128)
     seat_ids: list[UUID] = Field(..., min_length=1)
+    ttl_seconds: int = Field(default=300, ge=1, le=3600)
 
 
 class HoldResponse(BaseModel):

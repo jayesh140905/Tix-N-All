@@ -7,6 +7,10 @@ class Settings(BaseSettings):
     app_name: str = "TixEngine"
     database_url: str = "postgresql+asyncpg://tixengine:tixengine@localhost:5432/tixengine"
     redis_url: str = "redis://localhost:6379/0"
+    hold_ttl_seconds: int = 300
+    expiry_cleanup_interval_seconds: int = 10
+    expiry_cleanup_batch_size: int = 500
+    seat_cache_ttl_seconds: int = 30
 
 
 settings = Settings()

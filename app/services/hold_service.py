@@ -31,12 +31,21 @@ class HoldExpiredError(HoldServiceError):
     pass
 
 
+def is_seat_available(seat: Seat, now: datetime) -> bool:
+    if seat.status == SeatStatus.AVAILABLE.value:
+        return True
+    if seat.status == SeatStatus.HELD.value and seat.held_until is not None and seat.held_until <= now:
+        return True
+    return False
+
+
 async def create_hold(
     db: AsyncSession,
     event_id: UUID,
     user_id: str,
     seat_ids: list[UUID],
     ttl_seconds: int = DEFAULT_HOLD_TTL_SECONDS,
+    commit: bool = True,
 ) -> tuple[UUID, list[UUID], datetime]:
     # Deduplicate and sort ascending to enforce a global lock order and prevent deadlocks.
     sorted_seat_ids = sorted(set(seat_ids))
@@ -58,12 +67,13 @@ async def create_hold(
         missing = [str(sid) for sid in sorted_seat_ids if sid not in found_ids]
         raise NotFoundError(f"Seats not found for event {event_id}: {', '.join(missing)}")
 
-    unavailable = [seat.seat_number for seat in seats if seat.status != SeatStatus.AVAILABLE.value]
+    now = datetime.now(timezone.utc)
+    unavailable = [seat.seat_number for seat in seats if not is_seat_available(seat, now)]
     if unavailable:
         raise SeatConflictError(f"Seats not available: {', '.join(unavailable)}")
 
     hold_id = uuid4()
-    held_until = datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
+    held_until = now + timedelta(seconds=ttl_seconds)
 
     for seat in seats:
         seat.status = SeatStatus.HELD.value
@@ -72,7 +82,10 @@ async def create_hold(
         seat.held_until = held_until
         seat.version += 1
 
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return hold_id, sorted_seat_ids, held_until
 
 
@@ -80,6 +93,7 @@ async def confirm_hold(
     db: AsyncSession,
     hold_id: UUID,
     user_id: str,
+    commit: bool = True,
 ) -> Booking:
     result = await db.execute(
         select(Seat)
@@ -115,15 +129,19 @@ async def confirm_hold(
         status=BookingStatus.CONFIRMED.value,
     )
     db.add(booking)
-    await db.commit()
-    await db.refresh(booking)
+    if commit:
+        await db.commit()
+        await db.refresh(booking)
+    else:
+        await db.flush()
+        await db.refresh(booking)
     return booking
 
 
 async def release_hold(
     db: AsyncSession,
     hold_id: UUID,
-) -> list[UUID]:
+) -> tuple[UUID, list[UUID]]:
     result = await db.execute(
         select(Seat)
         .where(Seat.hold_id == hold_id)
@@ -139,6 +157,7 @@ async def release_hold(
         if seat.status != SeatStatus.HELD.value:
             raise SeatConflictError(f"Seat {seat.seat_number} cannot be released from {seat.status}")
 
+    event_id = seats[0].event_id
     released_ids: list[UUID] = []
     for seat in seats:
         seat.status = SeatStatus.AVAILABLE.value
@@ -149,4 +168,4 @@ async def release_hold(
         released_ids.append(seat.id)
 
     await db.commit()
-    return released_ids
+    return event_id, released_ids

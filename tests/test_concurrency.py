@@ -1,5 +1,6 @@
 import asyncio
 import os
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -34,6 +35,7 @@ async def test_100_concurrent_holds_same_seat() -> None:
         async def attempt_hold(i: int) -> httpx.Response:
             return await client.post(
                 f"/events/{event_id}/holds",
+                headers={"Idempotency-Key": f"concurrent-{uuid4()}"},
                 json={"user_id": f"user-{i}", "seat_ids": [target_seat_id]},
             )
 
@@ -66,10 +68,12 @@ async def test_overlapping_seats_no_deadlock() -> None:
             r1, r2 = await asyncio.gather(
                 client.post(
                     f"/events/{event_id}/holds",
+                    headers={"Idempotency-Key": f"overlap-a-{uuid4()}"},
                     json={"user_id": "user-alpha", "seat_ids": [seat_a, seat_b]},
                 ),
                 client.post(
                     f"/events/{event_id}/holds",
+                    headers={"Idempotency-Key": f"overlap-b-{uuid4()}"},
                     json={"user_id": "user-beta", "seat_ids": [seat_b, seat_a]},
                 ),
             )
@@ -87,6 +91,7 @@ async def test_hold_release_and_confirm_flow() -> None:
         # 1. Hold seats
         hold_resp = await client.post(
             f"/events/{event_id}/holds",
+            headers={"Idempotency-Key": f"flow-hold1-{uuid4()}"},
             json={"user_id": "alice", "seat_ids": seat_ids},
         )
         assert hold_resp.status_code == 201
@@ -100,6 +105,7 @@ async def test_hold_release_and_confirm_flow() -> None:
         # 3. Re-hold by another user
         hold2_resp = await client.post(
             f"/events/{event_id}/holds",
+            headers={"Idempotency-Key": f"flow-hold2-{uuid4()}"},
             json={"user_id": "bob", "seat_ids": seat_ids},
         )
         assert hold2_resp.status_code == 201
@@ -108,6 +114,7 @@ async def test_hold_release_and_confirm_flow() -> None:
         # 4. Wrong user cannot confirm
         wrong_confirm = await client.post(
             f"/holds/{hold2_id}/confirm",
+            headers={"Idempotency-Key": f"flow-wrong-{uuid4()}"},
             json={"user_id": "alice"},
         )
         assert wrong_confirm.status_code == 403
@@ -115,6 +122,7 @@ async def test_hold_release_and_confirm_flow() -> None:
         # 5. Owner confirms hold
         confirm_resp = await client.post(
             f"/holds/{hold2_id}/confirm",
+            headers={"Idempotency-Key": f"flow-confirm-{uuid4()}"},
             json={"user_id": "bob"},
         )
         assert confirm_resp.status_code == 200
