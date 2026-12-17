@@ -33,6 +33,7 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-tixengine}:${POSTGRES_PASSWORD:-tixengine}@postgres:5432/${POSTGRES_DB:-tixengine}
       REDIS_URL: redis://redis:6379/0
+      LOCK_STRATEGY: ${LOCK_STRATEGY:-postgres_pessimistic}
     ports:
       - "8000:8000"
     volumes:
@@ -44,6 +45,16 @@ services:
         condition: service_healthy
     command: >
       sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: tixengine-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - api
 
 volumes:
   postgres_data:

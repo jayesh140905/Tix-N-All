@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +13,9 @@ class Settings(BaseSettings):
     expiry_cleanup_interval_seconds: int = 10
     expiry_cleanup_batch_size: int = 500
     seat_cache_ttl_seconds: int = 30
+    lock_strategy: Literal["postgres_pessimistic", "postgres_optimistic", "redis_lua"] = (
+        "postgres_pessimistic"
+    )
 
 
 settings = Settings()

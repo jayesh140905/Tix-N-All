@@ -90,12 +90,12 @@
 
 **Core Concept:** Distributed Locking (Redis Lua) vs. DB Locking Trade-offs
 
-- [ ] Abstract the locking layer behind a strategy interface (`LOCK_STRATEGY` env var):
+- [x] Abstract the locking layer behind a strategy interface (`LOCK_STRATEGY` env var):
   - `postgres_pessimistic` (`SELECT ... FOR UPDATE` from Sprint 2)
   - `postgres_optimistic` (no row lock; `UPDATE ... WHERE status = 'AVAILABLE' AND version = :v` and check affected row count)
   - `redis_lua` (atomic Redis Lua script that checks & claims all requested seat keys with `NX EX`, then persists state)
-- [ ] Write a k6 or Locust load test simulating a flash sale (e.g., 80% reads, 20% holds/confirms).
-- [ ] Record RPS, p50/p95/p99 latency, and error rates for each strategy and document the comparison in `README.md`.
+- [x] Write a k6 or Locust load test simulating a flash sale (e.g., 80% reads, 20% holds/confirms).
+- [x] Record RPS, p50/p95/p99 latency, and error rates for each strategy and document the comparison in `README.md`.
 
 **Done when:** You have a reproducible load-test script and a benchmark table comparing all 3 strategies under contention.
 
@@ -105,12 +105,12 @@
 
 **Core Concept:** Traffic Shaping & Production Readiness
 
-- [ ] **Observability:**
+- [x] **Observability:**
   - Expose `/metrics` (via `prometheus-fastapi-instrumentator`) with custom counters/histograms: `holds_created_total`, `holds_expired_total`, `cache_hits_total`, `cache_misses_total`, `lock_acquisition_seconds`.
   - Add structured JSON logging with a `request_id` middleware.
-- [ ] **Virtual Waiting Room (Optional):**
+- [x] **Virtual Waiting Room (Optional):**
   - Add a Redis Sorted Set (`ZADD`) queue for flash-sale events; issue short-lived admission tokens so only `N` users per second can hit `/holds`.
-- [ ] **Resume Polish:**
+- [x] **Resume Polish:**
   - Add an architecture diagram, API docs (FastAPI's OpenAPI), benchmark results, and a "Design Decisions & Trade-offs" section to `README.md`.
 
 **Done when:** Anyone can run `docker compose up`, run the concurrency test suite, and view live metrics.

@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.metrics import cache_hits_total, cache_misses_total
 from app.core.redis import redis_client
 from app.models.seat import SeatStatus
 from app.schemas.event import EventSeatsResponse, SeatResponse
@@ -86,9 +87,11 @@ async def get_event_seats_cached(db: AsyncSession, event_id: UUID) -> dict[str, 
     cached_raw = await redis_client.get(key)
     if cached_raw is not None:
         cache_stats.cache_hits += 1
+        cache_hits_total.inc()
         return _normalize_expired_in_payload(json.loads(cached_raw))
 
     cache_stats.cache_misses += 1
+    cache_misses_total.inc()
 
     # In-process request coalescing (singleflight):
     # Only one coroutine queries Postgres on a cache miss; concurrent callers await its Future.

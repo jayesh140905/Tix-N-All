@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import async_session_factory
+from app.core.metrics import holds_expired_total
 from app.models.seat import Seat, SeatStatus
 from app.services.seat_cache_service import invalidate_events_seats_cache
 
@@ -49,6 +50,7 @@ async def cleanup_expired_holds_batch(
         )
     )
     await db.commit()
+    holds_expired_total.inc(len(expired_ids))
     await invalidate_events_seats_cache(affected_event_ids)
     return len(expired_ids)
 

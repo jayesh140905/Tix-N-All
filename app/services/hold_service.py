@@ -1,12 +1,15 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
+import time
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.metrics import holds_created_total, lock_acquisition_seconds
 from app.models.booking import Booking, BookingStatus
 from app.models.event import Event
 from app.models.seat import Seat, SeatStatus
+from app.services.locking import get_lock_strategy
 
 DEFAULT_HOLD_TTL_SECONDS = 300
 
@@ -31,14 +34,6 @@ class HoldExpiredError(HoldServiceError):
     pass
 
 
-def is_seat_available(seat: Seat, now: datetime) -> bool:
-    if seat.status == SeatStatus.AVAILABLE.value:
-        return True
-    if seat.status == SeatStatus.HELD.value and seat.held_until is not None and seat.held_until <= now:
-        return True
-    return False
-
-
 async def create_hold(
     db: AsyncSession,
     event_id: UUID,
@@ -46,6 +41,7 @@ async def create_hold(
     seat_ids: list[UUID],
     ttl_seconds: int = DEFAULT_HOLD_TTL_SECONDS,
     commit: bool = True,
+    strategy_name: str | None = None,
 ) -> tuple[UUID, list[UUID], datetime]:
     # Deduplicate and sort ascending to enforce a global lock order and prevent deadlocks.
     sorted_seat_ids = sorted(set(seat_ids))
@@ -54,39 +50,21 @@ async def create_hold(
     if event_exists.scalar_one_or_none() is None:
         raise NotFoundError(f"Event {event_id} not found")
 
-    result = await db.execute(
-        select(Seat)
-        .where(Seat.event_id == event_id, Seat.id.in_(sorted_seat_ids))
-        .order_by(Seat.id.asc())
-        .with_for_update()
+    strategy = get_lock_strategy(strategy_name)
+    t0 = time.perf_counter()
+    hold_id, claimed_seat_ids, held_until = await strategy.acquire_hold(
+        db=db,
+        event_id=event_id,
+        user_id=user_id,
+        sorted_seat_ids=sorted_seat_ids,
+        ttl_seconds=ttl_seconds,
     )
-    seats = list(result.scalars().all())
-
-    if len(seats) != len(sorted_seat_ids):
-        found_ids = {seat.id for seat in seats}
-        missing = [str(sid) for sid in sorted_seat_ids if sid not in found_ids]
-        raise NotFoundError(f"Seats not found for event {event_id}: {', '.join(missing)}")
-
-    now = datetime.now(timezone.utc)
-    unavailable = [seat.seat_number for seat in seats if not is_seat_available(seat, now)]
-    if unavailable:
-        raise SeatConflictError(f"Seats not available: {', '.join(unavailable)}")
-
-    hold_id = uuid4()
-    held_until = now + timedelta(seconds=ttl_seconds)
-
-    for seat in seats:
-        seat.status = SeatStatus.HELD.value
-        seat.hold_id = hold_id
-        seat.held_by = user_id
-        seat.held_until = held_until
-        seat.version += 1
+    lock_acquisition_seconds.labels(strategy=strategy.name).observe(time.perf_counter() - t0)
+    holds_created_total.labels(strategy=strategy.name).inc()
 
     if commit:
         await db.commit()
-    else:
-        await db.flush()
-    return hold_id, sorted_seat_ids, held_until
+    return hold_id, claimed_seat_ids, held_until
 
 
 async def confirm_hold(
@@ -141,6 +119,7 @@ async def confirm_hold(
 async def release_hold(
     db: AsyncSession,
     hold_id: UUID,
+    strategy_name: str | None = None,
 ) -> tuple[UUID, list[UUID]]:
     result = await db.execute(
         select(Seat)
@@ -168,4 +147,6 @@ async def release_hold(
         released_ids.append(seat.id)
 
     await db.commit()
+    strategy = get_lock_strategy(strategy_name)
+    await strategy.on_release(event_id, released_ids)
     return event_id, released_ids
